@@ -2,10 +2,9 @@
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
 // screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
+// judge reads, with the vendored make.fun library. The game here is Kickoff Clash, an original
+// 5-a-side soccer game: two teams, ball physics, a scoreboard and a 2-minute match clock with a
+// full-time screen, played with keyboard and mouse. Put your 3 or 4 PNG or JPEG screenshots
 // in screenshots/ (the first by name is the cover) and run it.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
@@ -21,6 +20,43 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// Fail early on a hand-in the scorer would refuse, before copying anything: the
+// screenshots must be 3 or 4 PNG/JPEG files, each at most 256 KiB, and game/index.html
+// must exist. buildDossier would refuse these later, after the copy; catching them
+// here keeps a broken hand-in from ever reaching /output.
+const shotFiles = existsSync(join(here, 'screenshots'))
+  ? readdirSync(join(here, 'screenshots')).filter((n) => !n.startsWith('.')).sort()
+  : [];
+if (shotFiles.length < 3 || shotFiles.length > 4) {
+  console.error(`main.ts: screenshots/ holds ${shotFiles.length} files (need 3 or 4)`);
+  process.exit(1);
+}
+for (const name of shotFiles) {
+  const shotPath = join(here, 'screenshots', name);
+  const shotBytes = lstatSync(shotPath).size;
+  if (shotBytes > 262144) {
+    console.error(`main.ts: screenshots/${name} is ${shotBytes} bytes (max 262144)`);
+    process.exit(1);
+  }
+  const head = Buffer.alloc(3);
+  const fd = openSync(shotPath, 'r');
+  try {
+    readSync(fd, head, 0, 3, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e;
+  const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (!isPng && !isJpeg) {
+    console.error(`main.ts: screenshots/${name} is neither a PNG nor a JPEG`);
+    process.exit(1);
+  }
+}
+if (!existsSync(join(here, 'game', 'index.html'))) {
+  console.error('main.ts: game/index.html is missing');
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
